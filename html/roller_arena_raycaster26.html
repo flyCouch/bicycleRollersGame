@@ -1,0 +1,2006 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Roller Arena — Open Circle Raycaster</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: #090d16;
+      color: #f1f5f9;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    .font-mono-num { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+    canvas { display: block; image-rendering: pixelated; }
+    #previewP1, #previewP2 { image-rendering: auto; }
+    .tab-btn { transition: all 0.15s ease; }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #090d16;
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+    }
+    @keyframes primeFlash {
+      0%, 100% { opacity: 0; transform: translate(-50%, -20px) scale(0.95); }
+      15%, 80% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .prime-banner-active {
+      animation: primeFlash 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes hitCalloutFlash {
+      0%, 100% { opacity: 0; transform: translate(-50%, 8px) scale(0.85); }
+      18%, 75% { opacity: 1; transform: translate(-50%, -6px) scale(1.06); }
+    }
+    .hit-callout-active {
+      animation: hitCalloutFlash 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 999px;
+      background: #1e293b;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f8fafc;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 6px rgba(255,255,255,0.4);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="w-full bg-slate-900/95 border-b border-slate-800 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 z-30 sticky top-0 backdrop-blur">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20">
+        <svg class="w-5 h-5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <circle cx="5.5" cy="17.5" r="3.5"/>
+          <circle cx="18.5" cy="17.5" r="3.5"/>
+          <path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-black tracking-wider uppercase leading-none text-white">Roller Arena</h1>
+        <p class="text-[10px] font-mono-num text-amber-400 tracking-widest uppercase mt-0.5">Open Circle • RBC2 Raycaster • Seed <span id="headerSeedLabel">—</span></p>
+      </div>
+    </div>
+
+    <!-- Main Mode Tabs -->
+    <nav class="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1">
+      <button id="tabRider" class="tab-btn active px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold tracking-wide uppercase cursor-pointer">
+        Rider View
+      </button>
+      <button id="tabDJ" class="tab-btn px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold tracking-wide uppercase text-slate-300 hover:text-white cursor-pointer">
+        DJ Console
+      </button>
+      <button id="tabSettings" class="tab-btn px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold tracking-wide uppercase text-slate-300 hover:text-white cursor-pointer">
+        Settings
+      </button>
+    </nav>
+
+    <!-- Hardware & View Toggles -->
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+      <button id="btnNewMapTop" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/50 text-indigo-200 transition cursor-pointer">
+        NEW MAP
+      </button>
+      <button id="btnSplitToggle" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 transition cursor-pointer">
+        2P SPLIT
+      </button>
+      <button id="btnMinimapTop" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 transition cursor-pointer">
+        MAP [M]
+      </button>
+      <button id="btnFullscreen" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition cursor-pointer">
+        FULL [F]
+      </button>
+      <button id="btnConnectSerial" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/50 text-emerald-300 flex items-center gap-1.5 transition cursor-pointer">
+        <span id="serialDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        <span id="serialLabel">Connect RP2040</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- STATUS TOAST -->
+  <div id="toastBox" class="fixed bottom-16 right-4 z-50 pointer-events-none opacity-0 transition-opacity duration-300 bg-slate-900 border border-amber-500/60 text-slate-100 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+    <span id="toastMsg">Ready</span>
+  </div>
+
+  <!-- PRIME BELL OVERLAY BANNER -->
+  <div id="primeBanner" class="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-500 text-slate-950 font-black uppercase tracking-widest px-8 py-3 rounded-2xl shadow-2xl border-2 border-white text-lg sm:text-2xl flex items-center gap-3">
+    <span>🔔</span>
+    <span>PRIME LAP! FULL BOOST!</span>
+    <span>🔔</span>
+  </div>
+
+  <!-- HIT IMPACT CALLOUT BANNER -->
+  <div id="hitBanner" class="fixed top-36 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 bg-rose-600/95 text-white font-black uppercase tracking-widest px-6 py-2 rounded-xl shadow-2xl border border-amber-300 text-sm sm:text-lg flex items-center gap-2">
+    <span>💥</span>
+    <span id="hitBannerText">DIRECT HIT!</span>
+  </div>
+
+  <!-- MAIN CONTENT AREA -->
+  <main class="flex-1 flex flex-col relative w-full">
+
+    <!-- ==================== VIEW 1: RIDER VIEW ==================== -->
+    <section id="viewRider" class="flex-1 flex flex-col relative w-full bg-black">
+      <div id="arenaContainer" class="relative w-full flex-1 min-h-[420px] sm:min-h-[540px] lg:min-h-[620px] overflow-hidden">
+        <canvas id="arenaCanvas" class="w-full h-full"></canvas>
+
+        <!-- Center Score Banner -->
+        <div class="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 bg-slate-950/85 border border-slate-700/80 backdrop-blur px-5 py-1.5 rounded-full flex items-center gap-5 shadow-xl z-10">
+          <div class="flex items-center gap-2">
+            <span id="hudP1Dot" class="w-3 h-3 rounded-full bg-blue-500 ring-2 ring-white/40"></span>
+            <span class="text-xs font-bold text-slate-300">P1</span>
+            <span id="hudP1Score" class="font-mono-num text-lg font-black text-white">0</span>
+          </div>
+          <span class="text-slate-600 font-bold text-xs">VS</span>
+          <div class="flex items-center gap-2">
+            <span id="hudP2Score" class="font-mono-num text-lg font-black text-white">0</span>
+            <span class="text-xs font-bold text-slate-300">P2</span>
+            <span id="hudP2Dot" class="w-3 h-3 rounded-full bg-rose-500 ring-2 ring-white/40"></span>
+          </div>
+        </div>
+
+        <!-- P1 / P2 Water Drag Alerts -->
+        <div id="waterAlertP1" class="pointer-events-none hidden absolute bottom-28 left-4 bg-cyan-600/90 border border-cyan-300 text-white font-black text-xs px-3 py-1.5 rounded-lg uppercase tracking-wider shadow-lg animate-pulse">
+          💦 P1 WATER DRAG!
+        </div>
+        <div id="waterAlertP2" class="pointer-events-none hidden absolute bottom-28 right-4 bg-cyan-600/90 border border-cyan-300 text-white font-black text-xs px-3 py-1.5 rounded-lg uppercase tracking-wider shadow-lg animate-pulse">
+          💦 P2 WATER DRAG!
+        </div>
+
+        <!-- Center-Bottom Docked Minimap -->
+        <div id="minimapDock" class="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1">
+          <div id="minimapWrap" class="rounded-xl overflow-hidden border-2 border-slate-600/90 shadow-2xl bg-slate-950/90 relative">
+            <canvas id="minimapCanvas" width="150" height="150" class="w-[126px] h-[126px] sm:w-[156px] sm:h-[156px]"></canvas>
+            <button id="btnMapToggle" class="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/85 hover:bg-slate-800 border border-slate-700 text-[9px] font-bold uppercase tracking-wider text-amber-300 cursor-pointer">
+              SAT
+            </button>
+          </div>
+        </div>
+
+        <!-- Bottom Control Prompts Bar -->
+        <div class="pointer-events-none absolute bottom-0 inset-x-0 z-20 bg-slate-950/90 border-t border-slate-800/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-xs font-mono-num">
+          <div class="flex items-center gap-2 text-slate-200">
+            <span class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold">P1</span>
+            <span><b>W</b> Test Pulse • <b>S</b> Fire • <b>A/D</b> Steer • Serial: <code class="text-emerald-300">P1,1</code></span>
+          </div>
+          <div class="flex items-center gap-2 text-slate-300">
+            <span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">M</span> Map
+            <span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-bold">F</span> Fullscreen
+            <span id="rollerModeBadge" class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">ROLLERS ONLY</span>
+          </div>
+          <div class="flex items-center gap-2 text-slate-200">
+            <span class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-300 font-bold">P2</span>
+            <span><b>↑</b> Test Pulse • <b>↓</b> Fire • <b>←/→</b> Steer • Serial: <code class="text-emerald-300">P2,1</code></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Touch Controls Bar (mobile/tablet) -->
+      <div class="bg-slate-900 border-t border-slate-800 p-2 flex sm:hidden justify-between items-center gap-2">
+        <div class="flex gap-1.5">
+          <button data-key="KeyA" class="touch-key p-3 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold">◀</button>
+          <button data-key="KeyW" class="touch-key p-3 rounded-xl bg-sky-600/40 active:bg-sky-600 text-xs font-bold">PULSE</button>
+          <button data-key="KeyD" class="touch-key p-3 rounded-xl bg-slate-800 active:bg-slate-700 text-xs font-bold">▶</button>
+        </div>
+        <button data-key="KeyS" class="touch-key px-4 py-3 rounded-xl bg-amber-600/80 active:bg-amber-500 text-xs font-black text-slate-950">FIRE</button>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: DJ / ANNOUNCER CONSOLE ==================== -->
+    <section id="viewDJ" class="hidden flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Tactical Overhead 200x200 Map -->
+        <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-black uppercase tracking-wider text-amber-400">Tactical Arena Map (200×200)</h2>
+              <p class="text-[11px] text-slate-400">Live rider positions, water hazards, and active rockets • Seed <span id="djSeedLabel" class="font-mono-num text-indigo-300">—</span></p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[10px] font-mono-num font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+              LIVE SYNC
+            </span>
+          </div>
+          <div class="w-full aspect-square max-h-[520px] mx-auto bg-slate-950 rounded-xl overflow-hidden border border-slate-700 relative">
+            <canvas id="djMapCanvas" class="w-full h-full"></canvas>
+          </div>
+        </div>
+
+        <!-- Telemetry & Prime Bell Panel -->
+        <div class="lg:col-span-5 flex flex-col gap-5">
+          <div class="bg-gradient-to-br from-slate-900 to-slate-800 border border-amber-500/40 rounded-2xl p-5 shadow-xl text-center">
+            <p class="text-[11px] font-bold uppercase tracking-widest text-amber-400 mb-3">Announcer Controls</p>
+            <button id="btnPrimeBell" class="w-full py-5 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-500 hover:from-amber-400 hover:to-orange-400 active:scale-[0.98] text-slate-950 font-black text-xl uppercase tracking-wider shadow-lg shadow-amber-500/25 transition cursor-pointer flex items-center justify-center gap-3">
+              <span class="text-2xl">🔔</span>
+              <span>Ring Prime Bell</span>
+            </button>
+            <div class="grid grid-cols-3 gap-2 mt-3">
+              <button id="btnResetScores" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition cursor-pointer">
+                Reset Scores
+              </button>
+              <button id="btnRespawnRiders" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition cursor-pointer">
+                Respawn
+              </button>
+              <button id="btnNewMapDJ" class="py-2 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/50 text-xs font-bold text-indigo-200 transition cursor-pointer">
+                Random Map
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex-1">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-xs font-black uppercase tracking-wider text-slate-300">Live Telemetry Board</h3>
+              <span id="djGapLabel" class="text-[11px] font-mono-num text-amber-300">GAP: 0.0 u</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-slate-800 text-slate-400 text-[10px] uppercase tracking-wider">
+                    <th class="py-2 pr-2">Rider</th>
+                    <th class="py-2 px-2">Speed</th>
+                    <th class="py-2 px-2">Pulses</th>
+                    <th class="py-2 px-2">Water</th>
+                    <th class="py-2 pl-2 text-right">Score</th>
+                  </tr>
+                </thead>
+                <tbody class="font-mono-num divide-y divide-slate-800/70">
+                  <tr>
+                    <td class="py-3 pr-2 font-bold flex items-center gap-2">
+                      <span id="djP1Swatch" class="w-3 h-3 rounded-full bg-blue-500"></span> P1
+                    </td>
+                    <td id="djP1Speed" class="py-3 px-2 text-slate-200">0.00</td>
+                    <td id="djP1Pulses" class="py-3 px-2 text-emerald-400">0</td>
+                    <td id="djP1Water" class="py-3 px-2 text-slate-400">DRY</td>
+                    <td id="djP1Score" class="py-3 pl-2 text-right font-black text-base text-white">0</td>
+                  </tr>
+                  <tr>
+                    <td class="py-3 pr-2 font-bold flex items-center gap-2">
+                      <span id="djP2Swatch" class="w-3 h-3 rounded-full bg-rose-500"></span> P2
+                    </td>
+                    <td id="djP2Speed" class="py-3 px-2 text-slate-200">0.00</td>
+                    <td id="djP2Pulses" class="py-3 px-2 text-emerald-400">0</td>
+                    <td id="djP2Water" class="py-3 px-2 text-slate-400">DRY</td>
+                    <td id="djP2Score" class="py-3 pl-2 text-right font-black text-base text-white">0</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="mt-4 pt-3 border-t border-slate-800">
+              <div class="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">
+                <span>Arena Feed</span>
+                <span class="font-mono-num">BroadcastChannel: roller_arena_sync</span>
+              </div>
+              <div id="djFeed" class="bg-slate-950 rounded-xl p-3 border border-slate-800 text-[11px] font-mono-num text-slate-300 h-28 overflow-y-auto space-y-1">
+                <div class="text-slate-500">// Waiting for race action...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: SETTINGS & CUSTOMIZER ==================== -->
+    <section id="viewSettings" class="hidden flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        <!-- P1 Color Customizer -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-black uppercase tracking-wider text-sky-400">Player 1 Bike &amp; Kit</h2>
+            <div class="flex gap-1.5">
+              <button data-preset="p1-cobalt" class="px-2 py-1 rounded-md bg-blue-600/30 border border-blue-500/50 text-[10px] font-bold cursor-pointer">Cobalt</button>
+              <button data-preset="p1-volt" class="px-2 py-1 rounded-md bg-lime-600/30 border border-lime-500/50 text-[10px] font-bold cursor-pointer">Volt</button>
+              <button data-preset="p1-amber" class="px-2 py-1 rounded-md bg-amber-600/30 border border-amber-500/50 text-[10px] font-bold cursor-pointer">Gold</button>
+            </div>
+          </div>
+          <div class="bg-slate-950 rounded-xl border border-slate-800 mb-4 overflow-hidden flex items-center justify-center">
+            <canvas id="previewP1" width="320" height="190" class="w-full max-w-[320px] h-[190px]"></canvas>
+          </div>
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Jersey / Body</span>
+              <input id="p1Jersey" type="color" value="#0078ff" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Bike Frame</span>
+              <input id="p1Frame" type="color" value="#e2e8f0" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Helmet</span>
+              <input id="p1Helmet" type="color" value="#38bdf8" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Laser / Rocket</span>
+              <input id="p1Laser" type="color" value="#00ffff" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+          </div>
+        </div>
+
+        <!-- P2 Color Customizer -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-black uppercase tracking-wider text-rose-400">Player 2 Bike &amp; Kit</h2>
+            <div class="flex gap-1.5">
+              <button data-preset="p2-crimson" class="px-2 py-1 rounded-md bg-rose-600/30 border border-rose-500/50 text-[10px] font-bold cursor-pointer">Crimson</button>
+              <button data-preset="p2-magenta" class="px-2 py-1 rounded-md bg-fuchsia-600/30 border border-fuchsia-500/50 text-[10px] font-bold cursor-pointer">Neon</button>
+              <button data-preset="p2-stealth" class="px-2 py-1 rounded-md bg-slate-600/40 border border-slate-500/50 text-[10px] font-bold cursor-pointer">Stealth</button>
+            </div>
+          </div>
+          <div class="bg-slate-950 rounded-xl border border-slate-800 mb-4 overflow-hidden flex items-center justify-center">
+            <canvas id="previewP2" width="320" height="190" class="w-full max-w-[320px] h-[190px]"></canvas>
+          </div>
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Jersey / Body</span>
+              <input id="p2Jersey" type="color" value="#f01e1e" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Bike Frame</span>
+              <input id="p2Frame" type="color" value="#1e293b" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Helmet</span>
+              <input id="p2Helmet" type="color" value="#fb7185" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span class="text-slate-300 font-semibold">Laser / Rocket</span>
+              <input id="p2Laser" type="color" value="#ff00ff" class="w-7 h-7 bg-transparent border-0 cursor-pointer">
+            </label>
+          </div>
+        </div>
+
+        <!-- Hardware, Individual Bike Speeds & Fair Game Master Control -->
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 class="text-sm font-black uppercase tracking-wider text-amber-400">Bike Speeds, Fair Game Lock &amp; Tuning</h2>
+            <button id="btnResetSettings" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer">
+              Restore Defaults
+            </button>
+          </div>
+
+          <!-- Fair Game Master Speed Box -->
+          <div class="bg-slate-950 border border-emerald-500/40 rounded-xl p-4 mb-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+              <div>
+                <div class="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
+                  <span>Fair Game Speed (Both Bikes Equal)</span>
+                  <span id="fairGameStatusBadge" class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/50">
+                    ACTIVE
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                  Individual positions are preserved while greyed out. Click either rider slider below to unlock individual speeds.
+                </p>
+              </div>
+              <button id="btnFairGame" class="px-4 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400 text-emerald-200 text-xs font-black uppercase tracking-wider cursor-pointer transition">
+                Fair Game: ON
+              </button>
+            </div>
+            <div class="flex items-center gap-3 mt-3">
+              <span class="text-[10px] font-mono-num text-slate-400 shrink-0">0.25x</span>
+              <input id="inpFairGameSpeed" type="range" min="0.25" max="2.00" step="0.05" value="1.00" class="w-full accent-emerald-400 cursor-pointer">
+              <span id="valFairGameSpeed" class="font-mono-num text-xs font-bold text-emerald-300 w-12 text-right shrink-0">1.00x</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+            <div class="space-y-4">
+              <!-- P1 Individual Speed Row -->
+              <div id="rowP1Speed" class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 transition-all duration-200 cursor-pointer">
+                <div class="flex justify-between items-center text-xs mb-1.5">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sky-300 font-semibold">P1 Bike Speed</span>
+                    <span id="badgeP1Override" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[9px] font-bold uppercase tracking-wider">
+                      Overridden by Fair Game
+                    </span>
+                  </div>
+                  <span id="valP1Speed" class="font-mono-num text-sky-400">1.00x</span>
+                </div>
+                <input id="inpP1Speed" type="range" min="0.25" max="2.00" step="0.05" value="1.00" class="w-full accent-sky-400 cursor-pointer">
+              </div>
+
+              <!-- P2 Individual Speed Row -->
+              <div id="rowP2Speed" class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 transition-all duration-200 cursor-pointer">
+                <div class="flex justify-between items-center text-xs mb-1.5">
+                  <div class="flex items-center gap-2">
+                    <span class="text-rose-300 font-semibold">P2 Bike Speed</span>
+                    <span id="badgeP2Override" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[9px] font-bold uppercase tracking-wider">
+                      Overridden by Fair Game
+                    </span>
+                  </div>
+                  <span id="valP2Speed" class="font-mono-num text-rose-400">1.00x</span>
+                </div>
+                <input id="inpP2Speed" type="range" min="0.25" max="2.00" step="0.05" value="1.00" class="w-full accent-rose-400 cursor-pointer">
+              </div>
+
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-300 font-semibold">WebSerial Pulse Sensitivity</span>
+                  <span id="valSens" class="font-mono-num text-amber-400">0.025</span>
+                </div>
+                <input id="inpSens" type="range" min="0.010" max="0.120" step="0.005" value="0.025" class="w-full accent-amber-500">
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-300 font-semibold">Water Drag Factor</span>
+                  <span id="valWaterDrag" class="font-mono-num text-cyan-400">0.30</span>
+                </div>
+                <input id="inpWaterDrag" type="range" min="0.10" max="0.80" step="0.05" value="0.30" class="w-full accent-cyan-400">
+              </div>
+            </div>
+
+            <div class="space-y-4">
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-300 font-semibold">Rocket Cooldown (s)</span>
+                  <span id="valCooldown" class="font-mono-num text-rose-400">0.35</span>
+                </div>
+                <input id="inpCooldown" type="range" min="0.10" max="1.20" step="0.05" value="0.35" class="w-full accent-rose-500">
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-300 font-semibold">Rocket Speed</span>
+                  <span id="valRocketSpeed" class="font-mono-num text-orange-400">0.75</span>
+                </div>
+                <input id="inpRocketSpeed" type="range" min="0.30" max="2.50" step="0.05" value="0.75" class="w-full accent-orange-500">
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-300 font-semibold">Rocket Max Range (units)</span>
+                  <span id="valRocketRange" class="font-mono-num text-yellow-400">48</span>
+                </div>
+                <input id="inpRocketRange" type="range" min="20" max="120" step="1" value="48" class="w-full accent-yellow-400">
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-300 font-semibold">Rocket Proximity (units)</span>
+                  <span id="valRocketProximity" class="font-mono-num text-fuchsia-400">1.60</span>
+                </div>
+                <input id="inpRocketProximity" type="range" min="0.50" max="5.00" step="0.10" value="1.60" class="w-full accent-fuchsia-400">
+              </div>
+              <label class="flex items-center justify-between bg-slate-950 px-4 py-2.5 rounded-xl border border-slate-800 cursor-pointer mt-2">
+                <div>
+                  <div class="text-xs font-bold text-white">Roller-Only Speed (No Hold-to-Speed W / ↑)</div>
+                  <div class="text-[10px] text-slate-400">When ON, holding W / ↑ does not accelerate; speed comes only from RP2040 roller pulses</div>
+                </div>
+                <input id="chkRollerOnly" type="checkbox" checked class="w-5 h-5 accent-emerald-500 cursor-pointer">
+              </label>
+              <label class="flex items-center justify-between bg-slate-950 px-4 py-2.5 rounded-xl border border-slate-800 cursor-pointer">
+                <div>
+                  <div class="text-xs font-bold text-white">Vertical Tracking Lasers</div>
+                  <div class="text-[10px] text-slate-400">Helps riders spot opponents across the city/park arena</div>
+                </div>
+                <input id="chkLasers" type="checkbox" checked class="w-5 h-5 accent-amber-500 cursor-pointer">
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // PROJECT HEADER LOG (File / Date / Time)
+    // =========================================================================
+    const PROJECT_FILE = 'roller_arena_raycaster21.html';
+    const COMPILE_DATE = 'Dec 30 2026';
+    const COMPILE_TIME = new Date().toLocaleTimeString([], { hour12: false });
+    console.log(`[INIT] ${PROJECT_FILE} | Build: ${COMPILE_DATE} ${COMPILE_TIME} | Baud: 115200`);
+
+    // =========================================================================
+    // CONSTANTS & CONFIGURATION
+    // =========================================================================
+    const MAP_SIZE = 200;
+    const FOV = Math.PI / 3;
+    const NUM_RAYS = 240;
+    const DRAW_DIST = 1000;
+    const PROXIMITY_RANGE = 1.6;
+
+    const SUN_AZIMUTH = Math.PI / 4;
+    const SUN_ELEVATION = 0.55;
+
+    const WALL_COLORS = {
+      3: [200, 160, 20],  // Gold city block
+      4: [80, 180, 80],   // Green hedges/trees
+      5: [80, 80, 200],   // Blue city block
+      6: [180, 60, 60]    // Red city block
+    };
+
+    const DEFAULT_SETTINGS = {
+      sensitivity: 0.025,
+      p1Speed: 1.00,
+      p2Speed: 1.00,
+      fairGameMode: true,
+      fairGameSpeed: 1.00,
+      waterDrag: 0.30,
+      rocketCooldown: 0.35,
+      rocketSpeed: 0.75,
+      rocketMaxRange: 48,
+      rocketProximity: 1.60,
+      showLasers: true,
+      rollerOnlySpeed: false,
+      keyTestSpeed: 0.65,
+      p1Colors: { jersey: '#0078ff', frame: '#e2e8f0', helmet: '#38bdf8', laser: '#00ffff' },
+      p2Colors: { jersey: '#f01e1e', frame: '#1e293b', helmet: '#fb7185', laser: '#ff00ff' }
+    };
+
+    const STORAGE_KEY = 'roller_arena_settings_v3_3';
+    let settings = loadSettings();
+
+    const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('roller_arena_sync') : null;
+
+    let activeTab = 'rider';
+    let splitScreen = true;
+    let minimapVisible = true;
+    let satelliteMode = false;
+    let currentMapSeed = 0;
+
+    function cloneDefaults() {
+      return {
+        ...DEFAULT_SETTINGS,
+        p1Colors: { ...DEFAULT_SETTINGS.p1Colors },
+        p2Colors: { ...DEFAULT_SETTINGS.p2Colors }
+      };
+    }
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return cloneDefaults();
+        const parsed = JSON.parse(raw);
+        return {
+          ...cloneDefaults(),
+          ...parsed,
+          p1Colors: { ...DEFAULT_SETTINGS.p1Colors, ...(parsed.p1Colors || {}) },
+          p2Colors: { ...DEFAULT_SETTINGS.p2Colors, ...(parsed.p2Colors || {}) }
+        };
+      } catch (e) {
+        return cloneDefaults();
+      }
+    }
+
+    function applyColorsToPlayers() {
+      p1.color = settings.p1Colors.jersey;
+      p1.frameColor = settings.p1Colors.frame;
+      p1.helmetColor = settings.p1Colors.helmet;
+      p1.laserHex = settings.p1Colors.laser;
+
+      p2.color = settings.p2Colors.jersey;
+      p2.frameColor = settings.p2Colors.frame;
+      p2.helmetColor = settings.p2Colors.helmet;
+      p2.laserHex = settings.p2Colors.laser;
+
+      document.getElementById('hudP1Dot').style.backgroundColor = settings.p1Colors.jersey;
+      document.getElementById('hudP2Dot').style.backgroundColor = settings.p2Colors.jersey;
+      document.getElementById('djP1Swatch').style.backgroundColor = settings.p1Colors.jersey;
+      document.getElementById('djP2Swatch').style.backgroundColor = settings.p2Colors.jersey;
+    }
+
+    function saveAndBroadcastSettings() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      } catch (e) {}
+      applyColorsToPlayers();
+      updateRollerBadge();
+      if (syncChannel) {
+        syncChannel.postMessage({ type: 'settings', settings });
+      }
+    }
+
+    function updateRollerBadge() {
+      const badge = document.getElementById('rollerModeBadge');
+      if (!badge) return;
+      if (settings.rollerOnlySpeed) {
+        badge.textContent = 'ROLLERS ONLY';
+        badge.className = 'px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold';
+      } else {
+        badge.textContent = 'FLAT KEY TEST (W/↑)';
+        badge.className = 'px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold';
+      }
+    }
+
+    // =========================================================================
+    // WEB AUDIO SYNTHESIZER
+    // =========================================================================
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playWhoosh() {
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const dur = 0.16;
+        const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(500, audioCtx.currentTime);
+        filter.frequency.exponentialRampToValueAtTime(1600, audioCtx.currentTime + dur);
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+        src.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+        src.start();
+      } catch (e) {}
+    }
+
+    function playHit(panHint = 0, intensity = 1) {
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const panVal = Math.max(-0.85, Math.min(0.85, panHint || (Math.random() * 2 - 1) * 0.4));
+        const panner = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
+        if (panner) {
+          panner.pan.setValueAtTime(panVal, now);
+          panner.connect(audioCtx.destination);
+        }
+        const dest = panner || audioCtx.destination;
+
+        // Sub drop
+        const sub = audioCtx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(145 * (0.92 + intensity * 0.12), now);
+        sub.frequency.exponentialRampToValueAtTime(30, now + 0.5);
+        const subGain = audioCtx.createGain();
+        subGain.gain.setValueAtTime(Math.min(0.5, 0.36 * intensity), now);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+        sub.connect(subGain); subGain.connect(dest);
+        sub.start(now); sub.stop(now + 0.56);
+
+        // Bandpass crunch
+        const nDur = 0.36;
+        const nBuf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * nDur), audioCtx.sampleRate);
+        const nData = nBuf.getChannelData(0);
+        for (let i = 0; i < nData.length; i++) {
+          nData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nData.length, 1.35);
+        }
+        const nSrc = audioCtx.createBufferSource();
+        nSrc.buffer = nBuf;
+        const crunch = audioCtx.createBiquadFilter();
+        crunch.type = 'bandpass';
+        crunch.Q.setValueAtTime(1.1, now);
+        crunch.frequency.setValueAtTime(1350, now);
+        crunch.frequency.exponentialRampToValueAtTime(210, now + nDur);
+        const nGain = audioCtx.createGain();
+        nGain.gain.setValueAtTime(Math.min(0.45, 0.32 * intensity), now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + nDur);
+        nSrc.connect(crunch); crunch.connect(nGain); nGain.connect(dest);
+        nSrc.start(now);
+
+        // Detuned ping
+        const detune = (Math.random() - 0.5) * 90;
+        [1046.5, 1567.98].forEach((freq, idx) => {
+          const ping = audioCtx.createOscillator();
+          ping.type = idx === 0 ? 'triangle' : 'sine';
+          ping.frequency.setValueAtTime(freq, now + 0.02);
+          ping.detune.setValueAtTime(detune, now + 0.02);
+          const pGain = audioCtx.createGain();
+          pGain.gain.setValueAtTime(idx === 0 ? 0.14 : 0.08, now + 0.02);
+          pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+          ping.connect(pGain); pGain.connect(dest);
+          ping.start(now + 0.02); ping.stop(now + 0.35);
+        });
+      } catch (e) {}
+    }
+
+    function playSplash() {
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const dur = 0.22;
+        const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 1.5);
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1100, audioCtx.currentTime);
+        filter.frequency.exponentialRampToValueAtTime(280, audioCtx.currentTime + dur);
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+        src.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+        src.start();
+      } catch (e) {}
+    }
+
+    function playPrimeBell() {
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        [880, 1760, 2637].forEach((f, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, now);
+          gain.gain.setValueAtTime(idx === 0 ? 0.28 : 0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now); osc.stop(now + 1.45);
+        });
+      } catch (e) {}
+    }
+
+    function triggerPrimeBanner(broadcast = true) {
+      playPrimeBell();
+      const banner = document.getElementById('primeBanner');
+      banner.classList.remove('prime-banner-active');
+      void banner.offsetWidth;
+      banner.classList.add('prime-banner-active');
+      logDJEvent('🔔 PRIME BELL rung! Full boost!');
+      if (broadcast && syncChannel) syncChannel.postMessage({ type: 'prime_bell' });
+    }
+
+    function triggerHitBanner(text, broadcast = true, panHint = 0, intensity = 1) {
+      const banner = document.getElementById('hitBanner');
+      const label = document.getElementById('hitBannerText');
+      if (banner && label) {
+        label.textContent = text;
+        banner.classList.remove('hit-callout-active');
+        void banner.offsetWidth;
+        banner.classList.add('hit-callout-active');
+      }
+      if (broadcast && syncChannel) {
+        syncChannel.postMessage({ type: 'hit_impact', text, panHint, intensity });
+      }
+    }
+
+    // =========================================================================
+    // RANDOMIZED PROCEDURAL 200x200 MAP GENERATOR
+    // =========================================================================
+    const grid = Array.from({ length: MAP_SIZE }, () => new Uint8Array(MAP_SIZE));
+
+    function makeRandomSeed() {
+      if (window.crypto && window.crypto.getRandomValues) {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return arr[0] >>> 0;
+      }
+      return (Math.floor(Math.random() * 0xFFFFFFFF) ^ Date.now()) >>> 0;
+    }
+
+    function generateMap(forcedSeed = null, broadcast = false) {
+      const seedStart = (forcedSeed !== null ? forcedSeed : makeRandomSeed()) >>> 0;
+      currentMapSeed = seedStart;
+      let seed = seedStart || 1;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+
+      for (let x = 0; x < MAP_SIZE; x++) {
+        for (let z = 0; z < MAP_SIZE; z++) {
+          grid[x][z] = (x === 0 || z === 0 || x === MAP_SIZE - 1 || z === MAP_SIZE - 1) ? 3 : 0;
+        }
+      }
+
+      // Randomized buildings / hedges
+      const blockCount = 55 + Math.floor(rand() * 25);
+      for (let i = 0; i < blockCount; i++) {
+        const bx = 10 + Math.floor(rand() * (MAP_SIZE - 30));
+        const bz = 10 + Math.floor(rand() * (MAP_SIZE - 30));
+        const bw = 4 + Math.floor(rand() * 10);
+        const bh = 4 + Math.floor(rand() * 10);
+        const val = [3, 4, 4, 5, 6][Math.floor(rand() * 5)];
+        for (let x = bx; x < Math.min(MAP_SIZE - 2, bx + bw); x++) {
+          for (let z = bz; z < Math.min(MAP_SIZE - 2, bz + bh); z++) grid[x][z] = val;
+        }
+      }
+
+      // Randomized water ponds
+      const pondCount = 4 + Math.floor(rand() * 4);
+      for (let i = 0; i < pondCount; i++) {
+        const cx = 35 + Math.floor(rand() * (MAP_SIZE - 70));
+        const cz = 35 + Math.floor(rand() * (MAP_SIZE - 70));
+        const rx = 8 + Math.floor(rand() * 10);
+        const rz = 8 + Math.floor(rand() * 10);
+        for (let x = Math.max(2, cx - rx); x < Math.min(MAP_SIZE - 2, cx + rx); x++) {
+          for (let z = Math.max(2, cz - rz); z < Math.min(MAP_SIZE - 2, cz + rz); z++) {
+            const dx = (x - cx) / rx;
+            const dz = (z - cz) / rz;
+            if (dx * dx + dz * dz <= 1.0) grid[x][z] = 2;
+          }
+        }
+      }
+
+      // Keep spawn corners clear
+      for (let r = 5; r < 30; r++) for (let c = 5; c < 30; c++) grid[r][c] = 0;
+      for (let r = 170; r < 195; r++) for (let c = 170; c < 195; c++) grid[r][c] = 0;
+
+      bakeMapCache();
+      const hdrSeed = document.getElementById('headerSeedLabel');
+      const djSeed = document.getElementById('djSeedLabel');
+      if (hdrSeed) hdrSeed.textContent = currentMapSeed;
+      if (djSeed) djSeed.textContent = currentMapSeed;
+
+      if (broadcast && syncChannel) {
+        syncChannel.postMessage({ type: 'map_seed', seed: currentMapSeed });
+      }
+    }
+
+    const mapCacheCanvas = document.createElement('canvas');
+    mapCacheCanvas.width = MAP_SIZE;
+    mapCacheCanvas.height = MAP_SIZE;
+    function bakeMapCache() {
+      const mctx = mapCacheCanvas.getContext('2d');
+      mctx.fillStyle = '#145514';
+      mctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+      for (let x = 0; x < MAP_SIZE; x++) {
+        for (let z = 0; z < MAP_SIZE; z++) {
+          const v = grid[x][z];
+          if (v === 2) {
+            mctx.fillStyle = '#0ea5e9';
+            mctx.fillRect(x, z, 1, 1);
+          } else if (v >= 3) {
+            const c = WALL_COLORS[v] || [200, 160, 20];
+            mctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+            mctx.fillRect(x, z, 1, 1);
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // ENTITIES
+    // =========================================================================
+    const clouds = Array.from({ length: 15 }, () => ({
+      worldX: (Math.random() - 0.5) * 3000,
+      worldZ: (Math.random() - 0.5) * 3000,
+      altitude: 750 + Math.random() * 350,
+      speedX: 0.04 + Math.random() * 0.04
+    }));
+
+    function createPlayer(id, x, z, angle, colors) {
+      return {
+        id, x, z, angle, speed: 0, pulses: 0, totalPulses: 0,
+        rockets: [], fireCooldown: 0, score: 0,
+        inWater: false, wasInWater: false, pedalPhase: 0,
+        shakeTimer: 0, shakeIntensity: 0, hitFlashTimer: 0, hitFlashColor: '#ffffff',
+        spinoutTimer: 0, spinoutDir: 1,
+        color: colors.jersey, frameColor: colors.frame,
+        helmetColor: colors.helmet, laserHex: colors.laser
+      };
+    }
+
+    const p1 = createPlayer('P1', 15, 15, Math.PI / 4, settings.p1Colors);
+    const p2 = createPlayer('P2', 185, 185, -3 * Math.PI / 4, settings.p2Colors);
+    let sparks = [];
+    let hitBursts = [];
+    let hitStopTimer = 0;
+
+    function spawnFizzlePuff(x, z, color) {
+      for (let i = 0; i < 6; i++) {
+        sparks.push({
+          x, z,
+          vx: (Math.random() - 0.5) * 0.45,
+          vz: (Math.random() - 0.5) * 0.45,
+          life: 0.35 + Math.random() * 0.25,
+          maxLife: 0.6,
+          color
+        });
+      }
+    }
+
+    function spawnSpectacularHitBurst(x, z, shooter, victim) {
+      const palette = [
+        shooter.laserHex,
+        victim.helmetColor,
+        victim.color,
+        victim.frameColor,
+        '#fde047',
+        '#ffffff'
+      ];
+      const fragments = [];
+      for (let i = 0; i < 24; i++) {
+        const ang = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.35;
+        const spd = 0.25 + Math.random() * 0.95;
+        fragments.push({
+          ang,
+          spd,
+          size: 3 + Math.random() * 7,
+          color: palette[i % palette.length],
+          isChunk: i % 3 === 0
+        });
+      }
+      hitBursts.push({
+        x, z,
+        age: 0,
+        maxAge: 0.72,
+        shooterId: shooter.id,
+        victimId: victim.id,
+        color: shooter.laserHex,
+        fragments
+      });
+      for (let i = 0; i < 16; i++) {
+        sparks.push({
+          x, z,
+          vx: (Math.random() - 0.5) * 1.1,
+          vz: (Math.random() - 0.5) * 1.1,
+          life: 0.45 + Math.random() * 0.35,
+          maxLife: 0.8,
+          color: palette[i % palette.length]
+        });
+      }
+    }
+
+    // =========================================================================
+    // WEBSERIAL RP2040-ZERO (Curated USB Port Filters + Clone Fallback, 115200 baud)
+    // =========================================================================
+    let serialPort = null;
+
+    const CURATED_USB_FILTERS = [
+      { usbVendorId: 0x2E8A }, // Raspberry Pi (RP2040 / RP2040-Zero / Pico)
+      { usbVendorId: 0x2341 }, // Arduino
+      { usbVendorId: 0x239A }, // Adafruit
+      { usbVendorId: 0x10C4 }, // Silicon Labs CP210x
+      { usbVendorId: 0x1A86 }, // WCH CH340/CH341
+      { usbVendorId: 0x0403 }  // FTDI
+    ];
+
+    async function connectWebSerial() {
+      if (!('serial' in navigator)) {
+        showToast('WebSerial not supported in this browser. Use Chrome or Edge.');
+        return;
+      }
+      try {
+        try {
+          serialPort = await navigator.serial.requestPort({ filters: CURATED_USB_FILTERS });
+        } catch (filterErr) {
+          if (filterErr && filterErr.name === 'NotFoundError') {
+            serialPort = await navigator.serial.requestPort();
+          } else {
+            throw filterErr;
+          }
+        }
+        await serialPort.open({ baudRate: 115200 });
+        document.getElementById('serialDot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        document.getElementById('serialLabel').textContent = 'RP2040 Live';
+        showToast('RP2040-Zero connected at 115200 baud');
+        logDJEvent('🔌 RP2040-Zero connected (115200 baud, curated USB)');
+
+        const textDecoder = new TextDecoderStream();
+        serialPort.readable.pipeTo(textDecoder.writable).catch(() => {});
+        const reader = textDecoder.readable.getReader();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop();
+          for (const raw of lines) {
+            const line = raw.trim().toUpperCase();
+            if (!line) continue;
+            if (line.startsWith('P1,') || line === '1') {
+              p1.pulses += 1; p1.totalPulses += 1;
+            } else if (line.startsWith('P2,')) {
+              p2.pulses += 1; p2.totalPulses += 1;
+            } else if (line.startsWith('STATUS:')) {
+              logDJEvent(`📡 ${line}`);
+            }
+          }
+        }
+      } catch (err) {
+        document.getElementById('serialDot').className = 'w-2 h-2 rounded-full bg-slate-500';
+        document.getElementById('serialLabel').textContent = 'Connect RP2040';
+        if (err && err.name !== 'NotFoundError') showToast('Serial connection closed.');
+      }
+    }
+
+    // =========================================================================
+    // INPUT HANDLING (Keyboard + Touch)
+    // =========================================================================
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.code === 'KeyM') { toggleMinimap(); return; }
+      if (e.code === 'KeyF') { toggleFullscreen(); return; }
+      keys[e.code] = true;
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    document.querySelectorAll('.touch-key').forEach(btn => {
+      const code = btn.getAttribute('data-key');
+      const down = (e) => {
+        e.preventDefault();
+        keys[code] = true;
+      };
+      const up = (e) => { e.preventDefault(); keys[code] = false; };
+      btn.addEventListener('touchstart', down, { passive: false });
+      btn.addEventListener('touchend', up, { passive: false });
+      btn.addEventListener('mousedown', down);
+      btn.addEventListener('mouseup', up);
+      btn.addEventListener('mouseleave', up);
+    });
+
+    // =========================================================================
+    // SIMULATION (Speed depends strictly on roller pulses)
+    // =========================================================================
+    function getEffectiveSpeed(playerId) {
+      if (settings.fairGameMode) {
+        return settings.fairGameSpeed;
+      }
+      return playerId === 'P1' ? settings.p1Speed : settings.p2Speed;
+    }
+
+    function applyKnockbackWithSlide(victim, angle, distance) {
+      const dx = Math.cos(angle) * distance;
+      const dz = Math.sin(angle) * distance;
+      let moved = false;
+
+      const tx = victim.x + dx;
+      if (tx > 1 && tx < MAP_SIZE - 1 && grid[Math.floor(tx)][Math.floor(victim.z)] < 3) {
+        victim.x = tx;
+        moved = true;
+      }
+      const tz = victim.z + dz;
+      if (tz > 1 && tz < MAP_SIZE - 1 && grid[Math.floor(victim.x)][Math.floor(tz)] < 3) {
+        victim.z = tz;
+        moved = true;
+      }
+      return moved ? Math.hypot(dx, dz) : 0;
+    }
+
+    function updatePlayer(pl, opp, turnL, turnR, holdKey, fireKey, dt) {
+      if (pl.shakeTimer > 0) pl.shakeTimer = Math.max(0, pl.shakeTimer - dt);
+      if (pl.hitFlashTimer > 0) pl.hitFlashTimer = Math.max(0, pl.hitFlashTimer - dt);
+      if (pl.spinoutTimer > 0) {
+        pl.spinoutTimer = Math.max(0, pl.spinoutTimer - dt);
+        pl.angle += pl.spinoutDir * 6.5 * dt;
+      }
+
+      if (turnL) pl.angle -= 2.4 * dt;
+      if (turnR) pl.angle += 2.4 * dt;
+
+      const waterDrag = pl.inWater ? settings.waterDrag : 1.0;
+      const speedMult = getEffectiveSpeed(pl.id);
+      const rollerImpulse = pl.pulses * settings.sensitivity * speedMult;
+      if (pl.pulses > 0) pl.pulses = 0;
+
+      const keyTargetSpeed = (!settings.rollerOnlySpeed && holdKey)
+        ? (settings.keyTestSpeed ?? 0.65) * speedMult
+        : 0;
+
+      const targetSpeed = Math.max(rollerImpulse, keyTargetSpeed) * waterDrag;
+      const blend = Math.min(1, dt * 10);
+      pl.speed = pl.speed + (targetSpeed - pl.speed) * blend;
+      if (!holdKey && rollerImpulse === 0 && Math.abs(pl.speed) < 0.01) pl.speed = 0;
+
+      pl.pedalPhase += pl.speed * 0.45;
+
+      if (fireKey && pl.fireCooldown <= 0) {
+        const sx = pl.x + Math.cos(pl.angle) * 3.0;
+        const sz = pl.z + Math.sin(pl.angle) * 3.0;
+        pl.rockets.push({
+          x: sx, z: sz, angle: pl.angle,
+          speed: settings.rocketSpeed, distTraveled: 0,
+          maxRange: settings.rocketMaxRange, color: pl.laserHex
+        });
+        playWhoosh();
+        pl.fireCooldown = settings.rocketCooldown;
+      }
+      if (pl.fireCooldown > 0) pl.fireCooldown -= dt;
+
+      const nx = pl.x + Math.cos(pl.angle) * pl.speed * (dt * 60);
+      const nz = pl.z + Math.sin(pl.angle) * pl.speed * (dt * 60);
+      if (nx > 1 && nx < MAP_SIZE - 1 && nz > 1 && nz < MAP_SIZE - 1) {
+        if (grid[Math.floor(nx)][Math.floor(nz)] < 3) {
+          pl.x = nx; pl.z = nz;
+        } else {
+          pl.speed *= -0.5;
+        }
+      } else {
+        pl.speed *= -0.5;
+      }
+
+      const currentTile = grid[Math.floor(pl.x)][Math.floor(pl.z)];
+      pl.inWater = (currentTile === 2);
+      if (pl.inWater && !pl.wasInWater) {
+        playSplash();
+        logDJEvent(`💦 ${pl.id} splashed into water pond!`);
+      }
+      pl.wasInWater = pl.inWater;
+
+      const proximityRange = settings.rocketProximity ?? PROXIMITY_RANGE;
+      const directHitRadius = Math.min(1.35, proximityRange * 0.55);
+
+      for (let i = pl.rockets.length - 1; i >= 0; i--) {
+        const r = pl.rockets[i];
+        const moveStep = r.speed * (dt * 60);
+        r.x += Math.cos(r.angle) * moveStep;
+        r.z += Math.sin(r.angle) * moveStep;
+        r.distTraveled += moveStep;
+
+        if (r.distTraveled >= r.maxRange) {
+          spawnFizzlePuff(r.x, r.z, r.color);
+          pl.rockets.splice(i, 1);
+          continue;
+        }
+        if (r.x <= 0 || r.x >= MAP_SIZE || r.z <= 0 || r.z >= MAP_SIZE || grid[Math.floor(r.x)][Math.floor(r.z)] >= 3) {
+          playHit(0, 0.55);
+          spawnFizzlePuff(r.x, r.z, r.color);
+          pl.rockets.splice(i, 1);
+          continue;
+        }
+        const hitDist = Math.hypot(r.x - opp.x, r.z - opp.z);
+        if (hitDist < proximityRange) {
+          const isDirect = hitDist < directHitRadius;
+          const intensity = isDirect ? 1.2 : 0.95;
+          const knockDist = (isDirect ? 3.2 : 2.2) * Math.max(0.65, Math.min(1.6, r.speed / 0.75));
+          const displaced = applyKnockbackWithSlide(opp, r.angle, knockDist);
+
+          const relAng = Math.atan2(
+            Math.sin(Math.atan2(opp.z - pl.z, opp.x - pl.x) - pl.angle),
+            Math.cos(Math.atan2(opp.z - pl.z, opp.x - pl.x) - pl.angle)
+          );
+          const panHint = Math.max(-0.85, Math.min(0.85, Math.sin(relAng)));
+          playHit(panHint, intensity);
+          spawnSpectacularHitBurst(opp.x, opp.z, pl, opp);
+          pl.score += 1;
+
+          opp.speed *= 0.22;
+          opp.spinoutTimer = isDirect ? 0.56 : 0.42;
+          opp.spinoutDir = Math.random() < 0.5 ? -1 : 1;
+          opp.shakeTimer = 0.45;
+          opp.shakeIntensity = isDirect ? 17 : 13;
+          opp.hitFlashTimer = 0.34;
+          opp.hitFlashColor = r.color;
+
+          pl.shakeTimer = 0.16;
+          pl.shakeIntensity = 5;
+          hitStopTimer = isDirect ? 0.055 : 0.04;
+
+          const callout = isDirect ? `${pl.id} DIRECT HIT! +1` : `${pl.id} ROCKET HIT! +1`;
+          triggerHitBanner(callout, true, panHint, intensity);
+          pl.rockets.splice(i, 1);
+          logDJEvent(`💥 ${callout} • pushed ${displaced.toFixed(1)}u (${p1.score}-${p2.score})`);
+        }
+      }
+    }
+
+    // =========================================================================
+    // PERSPECTIVE-AWARE BICYCLE + RIDER SPRITE
+    // =========================================================================
+    function drawCustomRider(ctx, bx, horizon, spriteH, target, relAngleOverride = null, pedalOverride = null) {
+      const h = Math.max(24, Math.min(260, spriteH));
+      const relAngle = relAngleOverride !== null ? relAngleOverride : 0;
+      const sideFactor = Math.sin(relAngle);
+      const profileW = h * (0.28 + 0.62 * Math.abs(sideFactor));
+      const pedal = pedalOverride !== null ? pedalOverride : target.pedalPhase;
+
+      const groundY = horizon + h * 0.42;
+      const wheelR = h * 0.22;
+      const wheelOffset = profileW * 0.46;
+
+      ctx.save();
+      ctx.translate(bx, groundY);
+      if (target.spinoutTimer > 0) {
+        ctx.rotate(target.spinoutDir * Math.sin((target.spinoutTimer / 0.56) * Math.PI) * 0.28);
+      }
+
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, profileW * 0.62, Math.max(3, h * 0.05), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const rearX = -wheelOffset * (sideFactor >= 0 ? 1 : -1);
+      const frontX = wheelOffset * (sideFactor >= 0 ? 1 : -1);
+      const wheelY = -wheelR;
+      const wheelRx = Math.max(3, wheelR * (0.32 + 0.68 * Math.abs(sideFactor)));
+
+      [rearX, frontX].forEach(wx => {
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(2, h * 0.055);
+        ctx.beginPath();
+        ctx.ellipse(wx, wheelY, wheelRx, wheelR, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = Math.max(1, h * 0.018);
+        const sx = Math.cos(pedal) * wheelRx * 0.7;
+        const sy = Math.sin(pedal) * wheelR * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(wx - sx, wheelY - sy);
+        ctx.lineTo(wx + sx, wheelY + sy);
+        ctx.stroke();
+      });
+
+      const bbX = rearX * 0.15, bbY = wheelY + wheelR * 0.18;
+      const seatX = rearX * 0.35, seatY = wheelY - wheelR * 1.1;
+      const headX = frontX * 0.55, headY = wheelY - wheelR * 1.25;
+
+      ctx.strokeStyle = target.hitFlashTimer > 0 ? '#ffffff' : (target.frameColor || '#e2e8f0');
+      ctx.lineWidth = Math.max(2, h * 0.048);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(rearX, wheelY); ctx.lineTo(bbX, bbY);
+      ctx.lineTo(seatX, seatY); ctx.lineTo(rearX, wheelY);
+      ctx.moveTo(bbX, bbY); ctx.lineTo(headX, headY); ctx.lineTo(seatX, seatY);
+      ctx.moveTo(headX, headY); ctx.lineTo(frontX, wheelY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(2, h * 0.045);
+      ctx.beginPath();
+      ctx.moveTo(seatX - h * 0.07, seatY); ctx.lineTo(seatX + h * 0.07, seatY);
+      ctx.moveTo(headX, headY); ctx.lineTo(headX + (frontX >= 0 ? 1 : -1) * h * 0.08, headY - h * 0.08);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = Math.max(2.5, h * 0.065);
+      ctx.beginPath();
+      ctx.moveTo(seatX, seatY); ctx.lineTo(bbX + Math.cos(pedal) * h * 0.08, bbY - h * 0.12 + Math.sin(pedal) * h * 0.10);
+      ctx.moveTo(seatX, seatY); ctx.lineTo(bbX - Math.cos(pedal) * h * 0.08, bbY - h * 0.12 - Math.sin(pedal) * h * 0.10);
+      ctx.stroke();
+
+      const torsoTopX = headX * 0.45 + seatX * 0.55;
+      const torsoTopY = seatY - h * 0.34;
+      ctx.strokeStyle = target.hitFlashTimer > 0 ? target.hitFlashColor : (target.color || '#0078ff');
+      ctx.lineWidth = Math.max(5, h * 0.18);
+      ctx.beginPath();
+      ctx.moveTo(seatX, seatY - h * 0.04); ctx.lineTo(torsoTopX, torsoTopY);
+      ctx.stroke();
+
+      const handR = Math.max(3, h * 0.045);
+      const barY = headY - h * 0.08;
+      const barSpread = (1 - Math.abs(sideFactor)) * h * 0.18;
+      ctx.fillStyle = '#32ff78';
+      ctx.beginPath(); ctx.arc(headX + barSpread, barY, handR, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3278ff';
+      ctx.beginPath(); ctx.arc(headX - barSpread, barY, handR, 0, Math.PI * 2); ctx.fill();
+
+      const headR = Math.max(4, h * 0.115);
+      const helmY = torsoTopY - headR * 1.15;
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath(); ctx.arc(torsoTopX, helmY, headR * 0.85, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = target.hitFlashTimer > 0 ? '#ffffff' : (target.helmetColor || '#38bdf8');
+      ctx.beginPath(); ctx.arc(torsoTopX, helmY - headR * 0.12, headR, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(torsoTopX - headR * 0.5, helmY - headR * 0.1, headR, Math.max(2, headR * 0.25));
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // RAYCASTER
+    // =========================================================================
+    function drawArena(ctx, obs, target, xOff, viewW, curH, allRockets) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(xOff, 0, viewW, curH); ctx.clip();
+
+      const shakeX = obs.shakeTimer > 0 ? (Math.random() * 2 - 1) * obs.shakeIntensity * (obs.shakeTimer / 0.45) : 0;
+      const shakeY = obs.shakeTimer > 0 ? (Math.random() * 2 - 1) * obs.shakeIntensity * (obs.shakeTimer / 0.45) : 0;
+      ctx.translate(shakeX, shakeY);
+
+      const horizon = curH / 2;
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, horizon);
+      skyGrad.addColorStop(0, '#196ed2'); skyGrad.addColorStop(1, '#7dd3fc');
+      ctx.fillStyle = skyGrad; ctx.fillRect(xOff, 0, viewW, horizon);
+
+      ctx.fillStyle = '#145514'; ctx.fillRect(xOff, horizon, viewW, curH - horizon);
+
+      let sunRel = Math.atan2(Math.sin(SUN_AZIMUTH - obs.angle), Math.cos(SUN_AZIMUTH - obs.angle));
+      if (Math.abs(sunRel) < FOV) {
+        ctx.fillStyle = '#ffffd2';
+        ctx.beginPath();
+        ctx.arc(xOff + (sunRel / FOV + 0.5) * viewW, horizon - (SUN_ELEVATION * (curH / 2.5)), curH / 15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      clouds.forEach(c => {
+        const cdx = c.worldX - obs.x, cdz = c.worldZ - obs.z;
+        const cDist = Math.hypot(cdx, cdz);
+        const cAng = Math.atan2(Math.sin(Math.atan2(cdz, cdx) - obs.angle), Math.cos(Math.atan2(cdz, cdx) - obs.angle));
+        if (Math.abs(cAng) < FOV * 1.5) {
+          ctx.fillStyle = 'rgba(245, 245, 250, 0.82)';
+          ctx.beginPath();
+          ctx.ellipse(xOff + (cAng / FOV + 0.5) * viewW, (curH / 2.5) - (c.altitude / (cDist * 0.02 + 1.2)), curH / 6, curH / 24, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      const zBuffer = new Float32Array(NUM_RAYS);
+      const rayW = viewW / NUM_RAYS;
+
+      for (let i = 0; i < NUM_RAYS; i++) {
+        const rayAngle = obs.angle - FOV / 2 + i * (FOV / NUM_RAYS);
+        const cosA = Math.cos(rayAngle), sinA = Math.sin(rayAngle);
+        let hitWall = false;
+
+        for (let d = 1; d < DRAW_DIST; d += 2) {
+          const distRaw = d * 0.2;
+          const tx = obs.x + distRaw * cosA, tz = obs.z + distRaw * sinA;
+          const inBounds = tx > 0 && tx < MAP_SIZE && tz > 0 && tz < MAP_SIZE;
+          const val = inBounds ? grid[Math.floor(tx)][Math.floor(tz)] : 3;
+
+          if (val === 2 && d % 4 === 1) {
+            const pDist = Math.max(0.6, distRaw * Math.cos(obs.angle - rayAngle));
+            const wy = horizon + (curH / (pDist + 0.001)) * 0.85;
+            if (wy > horizon && wy < curH) {
+              ctx.fillStyle = '#0ea5e9';
+              ctx.fillRect(xOff + i * rayW, wy, Math.ceil(rayW), Math.max(2, curH / (pDist * 10)));
+            }
+          }
+
+          if (val >= 3) {
+            const dist = Math.max(0.5, distRaw * Math.cos(obs.angle - rayAngle));
+            zBuffer[i] = dist;
+            const wallH = (curH / (dist + 0.001)) * 1.8;
+            const fog = Math.max(0.12, Math.min(1, 1 - dist / 180));
+            const base = WALL_COLORS[val] || [200, 160, 20];
+            ctx.fillStyle = `rgb(${Math.floor(base[0] * fog)},${Math.floor(base[1] * fog)},${Math.floor(base[2] * fog)})`;
+            ctx.fillRect(xOff + i * rayW, (curH - wallH) / 2, Math.ceil(rayW), wallH);
+            hitWall = true;
+            break;
+          }
+        }
+        if (!hitWall) zBuffer[i] = Infinity;
+      }
+
+      allRockets.forEach(r => {
+        const rdx = r.x - obs.x, rdz = r.z - obs.z, rDist = Math.hypot(rdx, rdz);
+        const rAng = Math.atan2(Math.sin(Math.atan2(rdz, rdx) - obs.angle), Math.cos(Math.atan2(rdz, rdx) - obs.angle));
+        if (Math.abs(rAng) < FOV) {
+          const idx = Math.max(0, Math.min(NUM_RAYS - 1, Math.floor((rAng / FOV + 0.5) * NUM_RAYS)));
+          if (rDist < zBuffer[idx]) {
+            ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, 1 - (r.distTraveled / r.maxRange));
+            ctx.fillStyle = r.color;
+            ctx.beginPath();
+            ctx.arc(xOff + (rAng / FOV + 0.5) * viewW, horizon, Math.max(4, (curH / (rDist + 0.001)) / 4), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+        }
+      });
+
+      sparks.forEach(sp => {
+        const sdx = sp.x - obs.x, sdz = sp.z - obs.z, sDist = Math.hypot(sdx, sdz);
+        const sAng = Math.atan2(Math.sin(Math.atan2(sdz, sdx) - obs.angle), Math.cos(Math.atan2(sdz, sdx) - obs.angle));
+        if (Math.abs(sAng) < FOV) {
+          const idx = Math.max(0, Math.min(NUM_RAYS - 1, Math.floor((sAng / FOV + 0.5) * NUM_RAYS)));
+          if (sDist < zBuffer[idx]) {
+            ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+            ctx.fillStyle = sp.color;
+            ctx.beginPath();
+            ctx.arc(xOff + (sAng / FOV + 0.5) * viewW, horizon, Math.max(2, (curH / (sDist + 0.001)) / 8), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+        }
+      });
+
+      const dx = target.x - obs.x, dz = target.z - obs.z, tDist = Math.hypot(dx, dz);
+      const tAng = Math.atan2(Math.sin(Math.atan2(dz, dx) - obs.angle), Math.cos(Math.atan2(dz, dx) - obs.angle));
+      if (Math.abs(tAng) < FOV) {
+        const txS = xOff + (tAng / FOV + 0.5) * viewW;
+        if (settings.showLasers) {
+          ctx.strokeStyle = target.laserHex; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(txS, 0); ctx.lineTo(txS, horizon); ctx.stroke();
+        }
+        const idx = Math.max(0, Math.min(NUM_RAYS - 1, Math.floor((tAng / FOV + 0.5) * NUM_RAYS)));
+        if (tDist < zBuffer[idx] + 8) {
+          drawCustomRider(ctx, txS, horizon, curH / (tDist + 0.001) * 1.6, target, target.angle - Math.atan2(dz, dx), target.pedalPhase);
+        }
+      }
+
+      // 3D-Projected Hit Bursts
+      hitBursts.forEach(hb => {
+        const hdx = hb.x - obs.x, hdz = hb.z - obs.z, hDist = Math.hypot(hdx, hdz);
+        const hAng = Math.atan2(Math.sin(Math.atan2(hdz, hdx) - obs.angle), Math.cos(Math.atan2(hdz, hdx) - obs.angle));
+        if (Math.abs(hAng) < FOV * 1.25) {
+          const hx = xOff + (hAng / FOV + 0.5) * viewW;
+          const hy = horizon + Math.min(70, curH / (hDist + 1.8)) * 0.45;
+          const scale = Math.max(0.35, Math.min(2.6, (curH / (hDist + 1.2)) * 0.14));
+          const progress = hb.age / hb.maxAge;
+          const alpha = Math.max(0, 1 - progress);
+
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.9;
+          ctx.strokeStyle = hb.color;
+          ctx.lineWidth = Math.max(2, 9 * (1 - progress) * scale);
+          ctx.beginPath();
+          ctx.ellipse(hx, hy, (18 + progress * 95) * scale, (12 + progress * 65) * scale, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (progress < 0.35) {
+            ctx.globalAlpha = (1 - progress / 0.35) * 0.95;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(hx, hy, 26 * (1 - progress * 1.6) * scale, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          hb.fragments.forEach(frag => {
+            const distR = frag.spd * progress * 130 * scale;
+            const fx = hx + Math.cos(frag.ang) * distR;
+            const fy = hy + Math.sin(frag.ang) * distR * 0.72 + progress * progress * 38 * scale;
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = frag.color;
+            if (frag.isChunk) {
+              ctx.save();
+              ctx.translate(fx, fy);
+              ctx.rotate(progress * 9 + frag.ang);
+              const sz = frag.size * scale * (1 - progress * 0.45);
+              ctx.fillRect(-sz / 2, -sz / 2, sz, sz * 0.7);
+              ctx.restore();
+            } else {
+              ctx.beginPath();
+              ctx.arc(fx, fy, Math.max(1.5, frag.size * 0.45 * scale * (1 - progress * 0.5)), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          });
+
+          ctx.globalAlpha = alpha;
+          ctx.font = `900 ${Math.max(14, Math.round(22 * Math.min(1.5, scale)))}px Inter, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#090d16';
+          ctx.fillText('+1 HIT!', hx + 2, hy - (26 + progress * 48) * scale + 2);
+          ctx.fillStyle = '#fde047';
+          ctx.fillText('+1 HIT!', hx, hy - (26 + progress * 48) * scale);
+          ctx.restore();
+        }
+      });
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.5;
+      const cx = xOff + viewW / 2;
+      ctx.beginPath(); ctx.moveTo(cx - 8, horizon); ctx.lineTo(cx + 8, horizon); ctx.moveTo(cx, horizon - 8); ctx.lineTo(cx, horizon + 8); ctx.stroke();
+
+      if (obs.hitFlashTimer > 0) {
+        ctx.fillStyle = obs.hitFlashColor;
+        ctx.globalAlpha = Math.min(0.45, (obs.hitFlashTimer / 0.34) * 0.45);
+        ctx.fillRect(xOff - 20, -20, viewW + 40, curH + 40);
+        ctx.globalAlpha = 1;
+      }
+
+      if (obs.inWater) {
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.20)';
+        ctx.fillRect(xOff, 0, viewW, curH);
+      }
+      ctx.restore();
+    }
+
+    function drawOverheadMap(canvas, showLabels = false) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.drawImage(mapCacheCanvas, 0, 0, w, h);
+      const sx = w / MAP_SIZE, sy = h / MAP_SIZE;
+
+      [...p1.rockets, ...p2.rockets].forEach(r => {
+        ctx.fillStyle = r.color;
+        ctx.beginPath(); ctx.arc(r.x * sx, r.z * sy, showLabels ? 3.5 : 2, 0, Math.PI * 2); ctx.fill();
+      });
+
+      [p1, p2].forEach(pl => {
+        const px = pl.x * sx, pz = pl.z * sy;
+        ctx.strokeStyle = pl.laserHex; ctx.lineWidth = showLabels ? 2 : 1.5;
+        ctx.beginPath(); ctx.moveTo(px, pz); ctx.lineTo(px + Math.cos(pl.angle) * (showLabels ? 18 : 10), pz + Math.sin(pl.angle) * (showLabels ? 18 : 10)); ctx.stroke();
+        ctx.fillStyle = pl.color; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(px, pz, showLabels ? 6 : 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (showLabels) {
+          ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px JetBrains Mono, monospace';
+          ctx.fillText(pl.id, px + 9, pz + 4);
+        }
+      });
+    }
+
+    let previewAngle = 0;
+    function renderPreviews(dt) {
+      previewAngle += dt * 1.1;
+      [{ id: 'previewP1', pl: p1 }, { id: 'previewP2', pl: p2 }].forEach(({ id, pl }) => {
+        const c = document.getElementById(id);
+        if (!c) return;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.fillStyle = '#090d16'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+        ctx.beginPath(); ctx.ellipse(c.width / 2, c.height * 0.78, 70, 16, 0, 0, Math.PI * 2); ctx.stroke();
+        drawCustomRider(ctx, c.width / 2, c.height * 0.42, 128, pl, previewAngle, previewAngle * 2.5);
+      });
+    }
+
+    // =========================================================================
+    // UI & CONTROLS
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      document.getElementById('toastMsg').textContent = msg;
+      box.style.opacity = '1';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { box.style.opacity = '0'; }, 2800);
+    }
+
+    function logDJEvent(msg) {
+      const feed = document.getElementById('djFeed');
+      const time = new Date().toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' });
+      const row = document.createElement('div');
+      row.textContent = `[${time}] ${msg}`;
+      feed.prepend(row);
+      while (feed.children.length > 24) feed.removeChild(feed.lastChild);
+    }
+
+    function respawnRiders(broadcast = true) {
+      p1.x = 15; p1.z = 15; p1.angle = Math.PI / 4; p1.speed = 0; p1.spinoutTimer = 0; p1.hitFlashTimer = 0; p1.shakeTimer = 0;
+      p2.x = 185; p2.z = 185; p2.angle = -3 * Math.PI / 4; p2.speed = 0; p2.spinoutTimer = 0; p2.hitFlashTimer = 0; p2.shakeTimer = 0;
+      p1.rockets = []; p2.rockets = [];
+      if (broadcast && syncChannel) syncChannel.postMessage({ type: 'respawn' });
+    }
+
+    function triggerNewRandomMap() {
+      generateMap(null, true);
+      respawnRiders(true);
+      showToast(`Generated random map (seed ${currentMapSeed})`);
+      logDJEvent(`🗺️ New random map generated (seed ${currentMapSeed})`);
+    }
+
+    function toggleMinimap() {
+      minimapVisible = !minimapVisible;
+      document.getElementById('minimapDock').classList.toggle('hidden', !minimapVisible);
+      showToast(minimapVisible ? 'Minimap shown' : 'Minimap hidden');
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.getElementById('viewRider').classList.toggle('hidden', tab !== 'rider');
+      document.getElementById('viewDJ').classList.toggle('hidden', tab !== 'dj');
+      document.getElementById('viewSettings').classList.toggle('hidden', tab !== 'settings');
+      document.getElementById('tabRider').classList.toggle('active', tab === 'rider');
+      document.getElementById('tabDJ').classList.toggle('active', tab === 'dj');
+      document.getElementById('tabSettings').classList.toggle('active', tab === 'settings');
+      if (tab === 'rider') resizeCanvases();
+      if (tab === 'dj') resizeDJCanvas();
+    }
+
+    document.getElementById('tabRider').addEventListener('click', () => switchTab('rider'));
+    document.getElementById('tabDJ').addEventListener('click', () => switchTab('dj'));
+    document.getElementById('tabSettings').addEventListener('click', () => switchTab('settings'));
+    document.getElementById('btnConnectSerial').addEventListener('click', connectWebSerial);
+    document.getElementById('btnMinimapTop').addEventListener('click', toggleMinimap);
+    document.getElementById('btnFullscreen').addEventListener('click', toggleFullscreen);
+    document.getElementById('btnNewMapTop').addEventListener('click', triggerNewRandomMap);
+    document.getElementById('btnNewMapDJ').addEventListener('click', triggerNewRandomMap);
+
+    const VIEW_MODES = ['split', 'p1', 'p2'];
+    const VIEW_LABELS = { split: '2P SPLIT', p1: 'P1 ONLY', p2: 'P2 ONLY' };
+    let viewMode = 'split';
+
+    function applyViewModeUI() {
+      const btn = document.getElementById('btnSplitToggle');
+      if (btn) btn.textContent = VIEW_LABELS[viewMode] || '2P SPLIT';
+    }
+
+    document.getElementById('btnSplitToggle').addEventListener('click', () => {
+      const idx = VIEW_MODES.indexOf(viewMode);
+      viewMode = VIEW_MODES[(idx + 1) % VIEW_MODES.length];
+      splitScreen = (viewMode === 'split');
+      applyViewModeUI();
+      showToast(`View: ${VIEW_LABELS[viewMode]}`);
+    });
+
+    document.getElementById('btnMapToggle').addEventListener('click', () => {
+      satelliteMode = !satelliteMode;
+      const wrap = document.getElementById('minimapWrap');
+      const canvas = document.getElementById('minimapCanvas');
+      if (satelliteMode) {
+        document.getElementById('btnMapToggle').textContent = 'MINI';
+        canvas.className = 'w-[240px] h-[240px] sm:w-[300px] sm:h-[300px]';
+        wrap.classList.add('border-amber-400');
+      } else {
+        document.getElementById('btnMapToggle').textContent = 'SAT';
+        canvas.className = 'w-[126px] h-[126px] sm:w-[156px] sm:h-[156px]';
+        wrap.classList.remove('border-amber-400');
+      }
+    });
+
+    document.getElementById('btnPrimeBell').addEventListener('click', () => triggerPrimeBanner(true));
+
+    document.getElementById('btnResetScores').addEventListener('click', () => {
+      p1.score = 0; p2.score = 0;
+      logDJEvent('🔄 Scores reset to 0-0');
+      syncChannel?.postMessage({ type: 'reset_scores' });
+    });
+
+    document.getElementById('btnRespawnRiders').addEventListener('click', () => {
+      respawnRiders(true);
+      logDJEvent('🏁 Riders respawned in corners');
+    });
+
+    // =========================================================================
+    // FAIR GAME SPEED UI (PRESERVES INDIVIDUAL SLIDER POSITIONS)
+    // =========================================================================
+    function updateFairGameUI() {
+      const on = settings.fairGameMode;
+      const btn = document.getElementById('btnFairGame');
+      const badge = document.getElementById('fairGameStatusBadge');
+      const rowP1 = document.getElementById('rowP1Speed');
+      const rowP2 = document.getElementById('rowP2Speed');
+      const badgeP1 = document.getElementById('badgeP1Override');
+      const badgeP2 = document.getElementById('badgeP2Override');
+
+      if (on) {
+        btn.textContent = 'Fair Game: ON';
+        btn.className = 'px-4 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400 text-emerald-200 text-xs font-black uppercase tracking-wider cursor-pointer transition';
+        badge.textContent = 'ACTIVE';
+        badge.className = 'px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/50';
+
+        rowP1.style.opacity = '0.45';
+        rowP2.style.opacity = '0.45';
+        rowP1.classList.add('bg-slate-900/40');
+        rowP2.classList.add('bg-slate-900/40');
+        badgeP1.classList.remove('hidden');
+        badgeP2.classList.remove('hidden');
+      } else {
+        btn.textContent = 'Fair Game: OFF';
+        btn.className = 'px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-xs font-black uppercase tracking-wider cursor-pointer transition';
+        badge.textContent = 'INDIVIDUAL';
+        badge.className = 'px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-800 text-slate-400 border border-slate-700';
+
+        rowP1.style.opacity = '1';
+        rowP2.style.opacity = '1';
+        rowP1.classList.remove('bg-slate-900/40');
+        rowP2.classList.remove('bg-slate-900/40');
+        badgeP1.classList.add('hidden');
+        badgeP2.classList.add('hidden');
+      }
+    }
+
+    function unlockIndividualSpeeds() {
+      if (settings.fairGameMode) {
+        settings.fairGameMode = false;
+        updateFairGameUI();
+        saveAndBroadcastSettings();
+        showToast('Individual bike speeds unlocked');
+      }
+    }
+
+    function syncSettingsUI() {
+      document.getElementById('p1Jersey').value = settings.p1Colors.jersey;
+      document.getElementById('p1Frame').value = settings.p1Colors.frame;
+      document.getElementById('p1Helmet').value = settings.p1Colors.helmet;
+      document.getElementById('p1Laser').value = settings.p1Colors.laser;
+
+      document.getElementById('p2Jersey').value = settings.p2Colors.jersey;
+      document.getElementById('p2Frame').value = settings.p2Colors.frame;
+      document.getElementById('p2Helmet').value = settings.p2Colors.helmet;
+      document.getElementById('p2Laser').value = settings.p2Colors.laser;
+
+      document.getElementById('inpFairGameSpeed').value = settings.fairGameSpeed;
+      document.getElementById('valFairGameSpeed').textContent = settings.fairGameSpeed.toFixed(2) + 'x';
+      updateFairGameUI();
+
+      document.getElementById('inpP1Speed').value = settings.p1Speed;
+      document.getElementById('valP1Speed').textContent = settings.p1Speed.toFixed(2) + 'x';
+      document.getElementById('inpP2Speed').value = settings.p2Speed;
+      document.getElementById('valP2Speed').textContent = settings.p2Speed.toFixed(2) + 'x';
+
+      document.getElementById('inpSens').value = settings.sensitivity;
+      document.getElementById('valSens').textContent = settings.sensitivity.toFixed(3);
+      document.getElementById('inpWaterDrag').value = settings.waterDrag;
+      document.getElementById('valWaterDrag').textContent = settings.waterDrag.toFixed(2);
+      document.getElementById('inpCooldown').value = settings.rocketCooldown;
+      document.getElementById('valCooldown').textContent = settings.rocketCooldown.toFixed(2);
+      document.getElementById('inpRocketSpeed').value = settings.rocketSpeed;
+      document.getElementById('valRocketSpeed').textContent = settings.rocketSpeed.toFixed(2);
+      document.getElementById('inpRocketRange').value = settings.rocketMaxRange;
+      document.getElementById('valRocketRange').textContent = settings.rocketMaxRange;
+      const proxVal = Number.isFinite(settings.rocketProximity) ? settings.rocketProximity : DEFAULT_SETTINGS.rocketProximity;
+      document.getElementById('inpRocketProximity').value = proxVal;
+      document.getElementById('valRocketProximity').textContent = proxVal.toFixed(2);
+      document.getElementById('chkLasers').checked = settings.showLasers;
+      document.getElementById('chkRollerOnly').checked = settings.rollerOnlySpeed;
+      updateRollerBadge();
+    }
+
+    ['p1Jersey', 'p1Frame', 'p1Helmet', 'p1Laser'].forEach(id => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        settings.p1Colors[id.replace('p1', '').toLowerCase()] = e.target.value;
+        saveAndBroadcastSettings();
+      });
+    });
+    ['p2Jersey', 'p2Frame', 'p2Helmet', 'p2Laser'].forEach(id => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        settings.p2Colors[id.replace('p2', '').toLowerCase()] = e.target.value;
+        saveAndBroadcastSettings();
+      });
+    });
+
+    const PRESETS = {
+      'p1-cobalt': { target: 'p1Colors', colors: { jersey: '#0078ff', frame: '#e2e8f0', helmet: '#38bdf8', laser: '#00ffff' } },
+      'p1-volt': { target: 'p1Colors', colors: { jersey: '#84cc16', frame: '#0f172a', helmet: '#facc15', laser: '#a3e635' } },
+      'p1-amber': { target: 'p1Colors', colors: { jersey: '#f59e0b', frame: '#1e293b', helmet: '#fde047', laser: '#fb923c' } },
+      'p2-crimson': { target: 'p2Colors', colors: { jersey: '#f01e1e', frame: '#1e293b', helmet: '#fb7185', laser: '#ff00ff' } },
+      'p2-magenta': { target: 'p2Colors', colors: { jersey: '#d946ef', frame: '#f8fafc', helmet: '#e879f9', laser: '#f472b6' } },
+      'p2-stealth': { target: 'p2Colors', colors: { jersey: '#475569', frame: '#0f172a', helmet: '#94a3b8', laser: '#22d3ee' } }
+    };
+    document.querySelectorAll('[data-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = PRESETS[btn.getAttribute('data-preset')];
+        if (!p) return;
+        settings[p.target] = { ...p.colors };
+        syncSettingsUI();
+        saveAndBroadcastSettings();
+      });
+    });
+
+    document.getElementById('btnFairGame').addEventListener('click', () => {
+      settings.fairGameMode = !settings.fairGameMode;
+      updateFairGameUI();
+      saveAndBroadcastSettings();
+      showToast(settings.fairGameMode ? 'Fair Game ON — both bikes locked to master slider' : 'Fair Game OFF — individual speeds active');
+    });
+
+    document.getElementById('inpFairGameSpeed').addEventListener('input', (e) => {
+      settings.fairGameSpeed = parseFloat(e.target.value);
+      document.getElementById('valFairGameSpeed').textContent = settings.fairGameSpeed.toFixed(2) + 'x';
+      if (!settings.fairGameMode) {
+        settings.fairGameMode = true;
+        updateFairGameUI();
+      }
+      saveAndBroadcastSettings();
+    });
+
+    document.getElementById('rowP1Speed').addEventListener('pointerdown', unlockIndividualSpeeds);
+    document.getElementById('rowP2Speed').addEventListener('pointerdown', unlockIndividualSpeeds);
+
+    document.getElementById('inpP1Speed').addEventListener('input', (e) => {
+      if (settings.fairGameMode) {
+        settings.fairGameMode = false;
+        updateFairGameUI();
+      }
+      settings.p1Speed = parseFloat(e.target.value);
+      document.getElementById('valP1Speed').textContent = settings.p1Speed.toFixed(2) + 'x';
+      saveAndBroadcastSettings();
+    });
+
+    document.getElementById('inpP2Speed').addEventListener('input', (e) => {
+      if (settings.fairGameMode) {
+        settings.fairGameMode = false;
+        updateFairGameUI();
+      }
+      settings.p2Speed = parseFloat(e.target.value);
+      document.getElementById('valP2Speed').textContent = settings.p2Speed.toFixed(2) + 'x';
+      saveAndBroadcastSettings();
+    });
+
+    document.getElementById('inpSens').addEventListener('input', (e) => {
+      settings.sensitivity = parseFloat(e.target.value);
+      document.getElementById('valSens').textContent = settings.sensitivity.toFixed(3);
+      saveAndBroadcastSettings();
+    });
+    document.getElementById('inpWaterDrag').addEventListener('input', (e) => {
+      settings.waterDrag = parseFloat(e.target.value);
+      document.getElementById('valWaterDrag').textContent = settings.waterDrag.toFixed(2);
+      saveAndBroadcastSettings();
+    });
+    document.getElementById('inpCooldown').addEventListener('input', (e) => {
+      settings.rocketCooldown = parseFloat(e.target.value);
+      document.getElementById('valCooldown').textContent = settings.rocketCooldown.toFixed(2);
+      saveAndBroadcastSettings();
+    });
+    document.getElementById('inpRocketSpeed').addEventListener('input', (e) => {
+      settings.rocketSpeed = parseFloat(e.target.value);
+      document.getElementById('valRocketSpeed').textContent = settings.rocketSpeed.toFixed(2);
+      saveAndBroadcastSettings();
+    });
+    document.getElementById('inpRocketRange').addEventListener('input', (e) => {
+      settings.rocketMaxRange = parseInt(e.target.value, 10);
+      document.getElementById('valRocketRange').textContent = settings.rocketMaxRange;
+      saveAndBroadcastSettings();
+    });
+    document.getElementById('inpRocketProximity').addEventListener('input', (e) => {
+      settings.rocketProximity = parseFloat(e.target.value);
+      document.getElementById('valRocketProximity').textContent = settings.rocketProximity.toFixed(2);
+      saveAndBroadcastSettings();
+    });
+    document.getElementById('chkLasers').addEventListener('change', (e) => {
+      settings.showLasers = e.target.checked;
+      saveAndBroadcastSettings();
+    });
+    document.getElementById('chkRollerOnly').addEventListener('change', (e) => {
+      settings.rollerOnlySpeed = e.target.checked;
+      saveAndBroadcastSettings();
+      showToast(settings.rollerOnlySpeed ? 'Roller-Only Mode ON — W / ↑ disabled' : 'Keyboard single-tap test pulses ON (W / ↑)');
+    });
+    document.getElementById('btnResetSettings').addEventListener('click', () => {
+      settings = cloneDefaults();
+      syncSettingsUI();
+      saveAndBroadcastSettings();
+      showToast('Settings restored to defaults');
+    });
+
+    if (syncChannel) {
+      syncChannel.onmessage = (event) => {
+        const msg = event.data;
+        if (!msg) return;
+        if (msg.type === 'settings' && msg.settings) {
+          settings = {
+            ...cloneDefaults(),
+            ...msg.settings,
+            p1Colors: { ...DEFAULT_SETTINGS.p1Colors, ...(msg.settings.p1Colors || {}) },
+            p2Colors: { ...DEFAULT_SETTINGS.p2Colors, ...(msg.settings.p2Colors || {}) }
+          };
+          syncSettingsUI();
+          applyColorsToPlayers();
+        } else if (msg.type === 'map_seed' && typeof msg.seed === 'number') {
+          generateMap(msg.seed, false);
+          respawnRiders(false);
+          logDJEvent(`🗺️ Synced map seed ${msg.seed}`);
+        } else if (msg.type === 'prime_bell') {
+          triggerPrimeBanner(false);
+        } else if (msg.type === 'hit_impact') {
+          playHit(msg.panHint ?? 0, msg.intensity ?? 1);
+          triggerHitBanner(msg.text || 'DIRECT HIT!', false);
+          logDJEvent(`💥 ${msg.text || 'DIRECT HIT!'}`);
+        } else if (msg.type === 'reset_scores') {
+          p1.score = 0; p2.score = 0;
+        } else if (msg.type === 'respawn') {
+          respawnRiders(false);
+        } else if (msg.type === 'telemetry' && activeTab === 'dj') {
+          Object.assign(p1, msg.p1);
+          Object.assign(p2, msg.p2);
+        }
+      };
+    }
+
+    // =========================================================================
+    // CANVAS SIZING & LOOP
+    // =========================================================================
+    const arenaCanvas = document.getElementById('arenaCanvas');
+    const arenaCtx = arenaCanvas.getContext('2d');
+    const minimapCanvas = document.getElementById('minimapCanvas');
+    const djMapCanvas = document.getElementById('djMapCanvas');
+
+    function resizeCanvases() {
+      const rect = document.getElementById('arenaContainer').getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        arenaCanvas.width = Math.floor(rect.width);
+        arenaCanvas.height = Math.floor(rect.height);
+      }
+    }
+
+    function resizeDJCanvas() {
+      const rect = djMapCanvas.parentElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        djMapCanvas.width = Math.floor(rect.width);
+        djMapCanvas.height = Math.floor(rect.height);
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      if (activeTab === 'rider') resizeCanvases();
+      if (activeTab === 'dj') resizeDJCanvas();
+    });
+
+    let lastTime = 0;
+    let syncTimer = 0;
+
+    function gameLoop(timestamp) {
+      const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0.016);
+      lastTime = timestamp;
+
+      clouds.forEach(c => {
+        c.worldX += c.speedX * (dt * 60);
+        if (c.worldX > 1500) c.worldX = -1500;
+      });
+
+      if (activeTab === 'rider') {
+        if (hitStopTimer > 0) {
+          hitStopTimer = Math.max(0, hitStopTimer - dt);
+        } else {
+          updatePlayer(p1, p2, keys['KeyA'], keys['KeyD'], keys['KeyW'], keys['KeyS'], dt);
+          updatePlayer(p2, p1, keys['ArrowLeft'], keys['ArrowRight'], keys['ArrowUp'], keys['ArrowDown'], dt);
+        }
+
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const sp = sparks[i];
+          sp.x += sp.vx * (dt * 60); sp.z += sp.vz * (dt * 60); sp.life -= dt;
+          if (sp.life <= 0) sparks.splice(i, 1);
+        }
+        for (let i = hitBursts.length - 1; i >= 0; i--) {
+          hitBursts[i].age += dt;
+          if (hitBursts[i].age >= hitBursts[i].maxAge) hitBursts.splice(i, 1);
+        }
+
+        syncTimer += dt;
+        if (syncChannel && syncTimer >= 0.08) {
+          syncTimer = 0;
+          syncChannel.postMessage({
+            type: 'telemetry',
+            p1: { x: p1.x, z: p1.z, angle: p1.angle, speed: p1.speed, score: p1.score, inWater: p1.inWater, totalPulses: p1.totalPulses, rockets: p1.rockets },
+            p2: { x: p2.x, z: p2.z, angle: p2.angle, speed: p2.speed, score: p2.score, inWater: p2.inWater, totalPulses: p2.totalPulses, rockets: p2.rockets }
+          });
+        }
+
+        const cw = arenaCanvas.width, ch = arenaCanvas.height;
+        arenaCtx.fillStyle = '#000'; arenaCtx.fillRect(0, 0, cw, ch);
+        const allRockets = [...p1.rockets, ...p2.rockets];
+
+        if (viewMode === 'split') {
+          drawArena(arenaCtx, p1, p2, 0, Math.floor(cw / 2), ch, allRockets);
+          drawArena(arenaCtx, p2, p1, Math.floor(cw / 2), Math.ceil(cw / 2), ch, allRockets);
+          arenaCtx.fillStyle = '#ffffff';
+          arenaCtx.fillRect(Math.floor(cw / 2) - 2, 0, 4, ch);
+        } else if (viewMode === 'p2') {
+          drawArena(arenaCtx, p2, p1, 0, cw, ch, allRockets);
+        } else {
+          drawArena(arenaCtx, p1, p2, 0, cw, ch, allRockets);
+        }
+
+        if (minimapVisible) drawOverheadMap(minimapCanvas, false);
+
+        document.getElementById('hudP1Score').textContent = p1.score;
+        document.getElementById('hudP2Score').textContent = p2.score;
+        document.getElementById('waterAlertP1').classList.toggle('hidden', !p1.inWater);
+        document.getElementById('waterAlertP2').classList.toggle('hidden', !p2.inWater);
+      } else if (activeTab === 'dj') {
+        drawOverheadMap(djMapCanvas, true);
+        const gap = Math.hypot(p1.x - p2.x, p1.z - p2.z);
+        document.getElementById('djGapLabel').textContent = `GAP: ${gap.toFixed(1)} u`;
+
+        document.getElementById('djP1Speed').textContent = Math.abs(p1.speed).toFixed(2);
+        document.getElementById('djP1Pulses').textContent = p1.totalPulses;
+        document.getElementById('djP1Water').textContent = p1.inWater ? 'WET 💦' : 'DRY';
+        document.getElementById('djP1Water').className = p1.inWater ? 'py-3 px-2 text-cyan-400 font-bold' : 'py-3 px-2 text-slate-400';
+        document.getElementById('djP1Score').textContent = p1.score;
+
+        document.getElementById('djP2Speed').textContent = Math.abs(p2.speed).toFixed(2);
+        document.getElementById('djP2Pulses').textContent = p2.totalPulses;
+        document.getElementById('djP2Water').textContent = p2.inWater ? 'WET 💦' : 'DRY';
+        document.getElementById('djP2Water').className = p2.inWater ? 'py-3 px-2 text-cyan-400 font-bold' : 'py-3 px-2 text-slate-400';
+        document.getElementById('djP2Score').textContent = p2.score;
+      } else if (activeTab === 'settings') {
+        renderPreviews(dt);
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    window.addEventListener('load', () => {
+      generateMap(null, false);
+      syncSettingsUI();
+      applyColorsToPlayers();
+      resizeCanvases();
+      requestAnimationFrame(gameLoop);
+    });
+  </script>
+</body>
+</html>
